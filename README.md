@@ -1,0 +1,1 @@
+hello this repo it about bluezygpt bot Discord (API from Bluezygpt)So you can chat anything not sensors not detected wow we I think your love this amazing? not more bluezygpt say model bluezygpt-free free forever!!! and this my bot not bluezygpt official build it host:BoxXP/Boxxland Api service:Bluezygpt
