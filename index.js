@@ -1,9 +1,5 @@
 require("dotenv").config();
-const {
-  Client,
-  GatewayIntentBits,
-  MessageFlags,
-} = require("discord.js");
+const { Client, Events, GatewayIntentBits, MessageFlags } = require("discord.js");
 const OpenAI = require("openai");
 
 const ai = new OpenAI({
@@ -19,7 +15,7 @@ const client = new Client({
   ],
 });
 
-const history = new Map(); // ความจำแยกตามห้อง
+const history = new Map();
 
 async function askAI(channelId, text) {
   const msgs = history.get(channelId) || [];
@@ -28,81 +24,64 @@ async function askAI(channelId, text) {
   const res = await ai.chat.completions.create({
     model: "bluezygpt-free",
     messages: [
-      {
-        role: "system",
-        content: "คุณคือ I Ai บอทผู้ช่วยในดิสคอร์ด ตอบสั้น กระชับ เป็นกันเอง",
-      },
+      { role: "system", content: "คุณคือ I Ai บอทผู้ช่วยในดิสคอร์ด ตอบสั้น กระชับ เป็นกันเอง" },
       ...msgs.slice(-10),
     ],
     stream: false,
   });
 
-  const reply = res.choices[0]?.message?.content || "ขออภัย เกิดข้อผิดพลาด";
+  const reply = res.choices?.[0]?.message?.content || "ขออภัย เกิดข้อผิดพลาด";
   msgs.push({ role: "assistant", content: reply });
   history.set(channelId, msgs.slice(-10));
   return reply;
 }
 
-client.once("ready", async () => {
-  await client.application.commands.set([
-    {
-      name: "ask",
-      description: "ถาม I Ai",
-      options: [
-        {
-          name: "question",
-          description: "คำถามของคุณ",
-          type: 3,
-          required: true,
-        },
-      ],
-    },
-    {
-      name: "clear",
-      description: "ล้างความจำของ I Ai ในห้องนี้",
-    },
-  ]);
-  console.log(`✅ ${client.user.tag} online`);
+client.once(Events.ClientReady, async () => {
+  try {
+    await client.application.commands.set([
+      {
+        name: "ask",
+        description: "ถาม I Ai",
+        options: [{ name: "question", description: "คำถามของคุณ", type: 3, required: true }],
+      },
+      { name: "clear", description: "ล้างความจำของ I Ai ในห้องนี้" },
+    ]);
+    console.log(`✅ ${client.user.tag} online`);
+  } catch (e) {
+    console.error("ลงทะเบียนคำสั่งไม่สำเร็จ:", e);
+  }
 });
 
-// แท็กบอท
-client.on("messageCreate", async (m) => {
-  if (m.author.bot || !m.mentions.has(client.user)) return;
+client.on(Events.MessageCreate, async (m) => {
+  if (m.author.bot || !m.mentions.users.has(client.user.id)) return;
   const text = m.content.replace(/<@!?\d+>/g, "").trim();
-  if (!text) return m.reply("ว่าไง? ถามได้เลย 😄");
 
-  await m.channel.sendTyping();
   try {
-    const reply = await askAI(m.channel.id, text);
+    if (!text) return await m.reply("ว่าไง? ถามได้เลย 😄");
+    await m.channel.sendTyping();
+    const reply = await askAI(m.channelId, text);
     await m.reply(reply.slice(0, 2000));
   } catch (e) {
     console.error(e);
-    m.reply("❌ AI ใช้งานไม่ได้ชั่วคราว");
+    await m.reply("❌ AI ใช้งานไม่ได้ชั่วคราว").catch(() => {});
   }
 });
 
-// Slash commands
-client.on("interactionCreate", async (i) => {
+client.on(Events.InteractionCreate, async (i) => {
   if (!i.isChatInputCommand()) return;
 
-  if (i.commandName === "ask") {
-    const q = i.options.getString("question");
-    await i.deferReply();
-    try {
-      const reply = await askAI(i.channelId, q);
+  try {
+    if (i.commandName === "ask") {
+      await i.deferReply();
+      const reply = await askAI(i.channelId, i.options.getString("question"));
       await i.editReply(reply.slice(0, 2000));
-    } catch (e) {
-      console.error(e);
-      await i.editReply("❌ AI ใช้งานไม่ได้ชั่วคราว");
+    } else if (i.commandName === "clear") {
+      history.delete(i.channelId);
+      await i.reply({ content: "🧹 ล้างความจำแล้ว", flags: MessageFlags.Ephemeral });
     }
-  }
-
-  if (i.commandName === "clear") {
-    history.delete(i.channelId);
-    await i.reply({
-      content: "🧹 ล้างความจำห้องนี้แล้ว",
-      flags: MessageFlags.Ephemeral,
-    });
+  } catch (e) {
+    console.error(e);
+    if (i.deferred) await i.editReply("❌ AI ใช้งานไม่ได้ชั่วคราว").catch(() => {});
   }
 });
 
